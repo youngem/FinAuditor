@@ -1,0 +1,33 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+.venv/
+venv/
+env/
+
+# IDE / OS
+.claude/
+.idea/
+.vscode/
+.DS_Store
+nul
+
+# Generated experiment outputs
+results/
+re/results/
+re/deepseekresults/
+re/oldoldresults/
+re/*.csv
+team_ranking_tables/
+
+# Large local datasets (keep local unless intentionally publishing data)
+publicDataO.csv
+publicData_averaged.csv
