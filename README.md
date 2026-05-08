@@ -860,16 +860,26 @@ After running main experiments:
 python evaluate_metrics.py
 ```
 
-Team ranking analysis:
+Paper-ready team ranking analysis for main results. This reports `Spearman↑`,
+`Pearson`, `Kendall Tau`, and rank `MSE`, and uses the paper label
+`LLM-as-Judge (GPT-4.1)` for the baseline automatic evaluator:
 
 ```powershell
 python oldrank.py --results-dir results --csv-path publicData.csv
 ```
 
-Team ranking table evaluation:
+If your full-system outputs are under the default experiment folder, use:
 
 ```powershell
-python team_ranking_eval.py --results-dir results --csv-path publicData.csv
+python oldrank.py --results-dir results/fincritic_full --csv-path publicData.csv
+```
+
+Team-level ablation table for Table 4. This table reports only `Acc. vs Human`
+and `Coverage` for each team plus an `Overall` row. It intentionally excludes
+`vs Actual` and custom QF-gap metrics:
+
+```powershell
+python ablation_table.py --results-root results --csv-path publicData.csv --output team_ablation_table.csv
 ```
 
 ### 14.11 Suggested workflow for new users

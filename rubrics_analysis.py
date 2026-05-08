@@ -121,10 +121,11 @@ def summarize(records: List[Dict], mode: str) -> List[Dict]:
         diff = sys_arr - hum_arr
 
         if n >= 3 and len(set(sys_scores)) > 1 and len(set(human_scores)) > 1:
-            pearson_r, pearson_p = stats.pearsonr(sys_arr, hum_arr)
             spearman_r, spearman_p = stats.spearmanr(sys_arr, hum_arr)
+            pearson_r, pearson_p = stats.pearsonr(sys_arr, hum_arr)
+            kendall_tau, kendall_p = stats.kendalltau(sys_arr, hum_arr)
         else:
-            pearson_r = pearson_p = spearman_r = spearman_p = np.nan
+            spearman_r = spearman_p = pearson_r = pearson_p = kendall_tau = kendall_p = np.nan
 
         rows.append(
             {
@@ -132,12 +133,13 @@ def summarize(records: List[Dict], mode: str) -> List[Dict]:
                 "N": n,
                 "SystemMean": round(float(np.mean(sys_arr)), 3),
                 "HumanMean": round(float(np.mean(hum_arr)), 3),
-                "Pearson_r": round(float(pearson_r), 4) if not np.isnan(pearson_r) else np.nan,
-                "Pearson_p": round(float(pearson_p), 4) if not np.isnan(pearson_p) else np.nan,
                 "Spearman_r": round(float(spearman_r), 4) if not np.isnan(spearman_r) else np.nan,
                 "Spearman_p": round(float(spearman_p), 4) if not np.isnan(spearman_p) else np.nan,
-                "MAE": round(float(np.mean(np.abs(diff))), 3),
-                "RMSE": round(float(np.sqrt(np.mean(diff ** 2))), 3),
+                "Pearson_r": round(float(pearson_r), 4) if not np.isnan(pearson_r) else np.nan,
+                "Pearson_p": round(float(pearson_p), 4) if not np.isnan(pearson_p) else np.nan,
+                "Kendall_tau": round(float(kendall_tau), 4) if not np.isnan(kendall_tau) else np.nan,
+                "Kendall_p": round(float(kendall_p), 4) if not np.isnan(kendall_p) else np.nan,
+                "MSE": round(float(np.mean(diff ** 2)), 3),
                 "Bias(Sys-Human)": round(float(np.mean(diff)), 3),
                 "Within1": round(float(np.mean(np.abs(diff) <= 1.0)), 3),
             }
@@ -167,10 +169,11 @@ def summarize_overall(records: List[Dict], mode: str) -> Dict:
     diff = sys_arr - hum_arr
 
     if n >= 3 and len(set(sys_overall)) > 1 and len(set(human_overall)) > 1:
-        pearson_r, pearson_p = stats.pearsonr(sys_arr, hum_arr)
         spearman_r, spearman_p = stats.spearmanr(sys_arr, hum_arr)
+        pearson_r, pearson_p = stats.pearsonr(sys_arr, hum_arr)
+        kendall_tau, kendall_p = stats.kendalltau(sys_arr, hum_arr)
     else:
-        pearson_r = pearson_p = spearman_r = spearman_p = np.nan
+        spearman_r = spearman_p = pearson_r = pearson_p = kendall_tau = kendall_p = np.nan
 
     median = np.median(sys_arr)
     high = sys_arr >= median
@@ -180,12 +183,13 @@ def summarize_overall(records: List[Dict], mode: str) -> Dict:
         "N": n,
         "SystemMean": round(float(np.mean(sys_arr)), 3),
         "HumanMean": round(float(np.mean(hum_arr)), 3),
-        "Pearson_r": round(float(pearson_r), 4) if not np.isnan(pearson_r) else np.nan,
-        "Pearson_p": round(float(pearson_p), 4) if not np.isnan(pearson_p) else np.nan,
         "Spearman_r": round(float(spearman_r), 4) if not np.isnan(spearman_r) else np.nan,
         "Spearman_p": round(float(spearman_p), 4) if not np.isnan(spearman_p) else np.nan,
-        "MAE": round(float(np.mean(np.abs(diff))), 3),
-        "RMSE": round(float(np.sqrt(np.mean(diff ** 2))), 3),
+        "Pearson_r": round(float(pearson_r), 4) if not np.isnan(pearson_r) else np.nan,
+        "Pearson_p": round(float(pearson_p), 4) if not np.isnan(pearson_p) else np.nan,
+        "Kendall_tau": round(float(kendall_tau), 4) if not np.isnan(kendall_tau) else np.nan,
+        "Kendall_p": round(float(kendall_p), 4) if not np.isnan(kendall_p) else np.nan,
+        "MSE": round(float(np.mean(diff ** 2)), 3),
         "Bias(Sys-Human)": round(float(np.mean(diff)), 3),
         "Within1": round(float(np.mean(np.abs(diff) <= 1.0)), 3),
         "MedianSystem": round(float(median), 3),
@@ -208,11 +212,12 @@ def print_table(rows: List[Dict]):
     headers = [
         "Dimension",
         "N",
+        "Spearman_r",
+        "Pearson_r",
+        "Kendall_tau",
+        "MSE",
         "SystemMean",
         "HumanMean",
-        "Pearson_r",
-        "Spearman_r",
-        "MAE",
         "Bias(Sys-Human)",
         "Within1",
     ]

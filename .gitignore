@@ -25,6 +25,7 @@ results/
 re/results/
 re/deepseekresults/
 re/oldoldresults/
+re/qwenresults/
 re/*.csv
 team_ranking_tables/
 
