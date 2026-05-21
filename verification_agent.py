@@ -272,9 +272,12 @@ Output a valid JSON array with exactly 3 objects:
 ]
 
 Rules:
-- Extract the actual recommendation if stated, otherwise infer from sentiment
-- If not mentioned, default to "HOLD"
-- Keep reasons concise (under 100 words)
+- Use the report's own investment thesis / recommendation language. The reason must be supported by text in the report; do not invent a new reason.
+- If the report has explicit Day / Week / Month recommendations, extract each one separately.
+- If the report only gives one overall recommendation, use that same overall thesis for all three timeframes and say that no timeframe-specific reason was stated.
+- Map LONG / OVERWEIGHT / OUTPERFORM / ACCUMULATE to BUY; SHORT / UNDERWEIGHT / UNDERPERFORM / REDUCE to SELL; NEUTRAL to HOLD.
+- If a timeframe is not mentioned and no overall recommendation exists, default to "HOLD".
+- Keep reasons concise (under 100 words).
 - Output ONLY the JSON array, no other text"""
 
     ERROR_TYPES = {
@@ -450,67 +453,231 @@ Rules:
 
         raise RuntimeError(f"Failed after {self.max_retries} retries")
 
-    def extract_recommendations(self, report_text: str) -> List[Dict]:
-        max_chars = 8000
-        if len(report_text) > max_chars:
-            report_text = report_text[:max_chars] + "\n... [truncated]"
+    def _build_extraction_context(self, report_text: str, max_chars: int = 16000) -> str:
+        """Build a recommendation-focused context without losing final sections.
 
-        prompt = self.EXTRACTION_PROMPT.format(report_text=report_text)
+        Many reports put the actual investment recommendation / conclusion near
+        the end. The old front-only 8k truncation could miss that section and
+        cause the model to invent or extract the wrong stated reason. This keeps
+        the beginning, recommendation-related snippets, and the ending.
+        """
+        report_text = re.sub(r"\s+", " ", str(report_text or "")).strip()
+        if len(report_text) <= max_chars:
+            return report_text
+
+        head_chars = 4500
+        tail_chars = 6500
+        snippet_radius = 650
+        max_snippets = 8
+
+        keyword_re = re.compile(
+            r"\b("
+            r"recommendation|recommend|rating|investment\s+decision|investment\s+thesis|"
+            r"final\s+recommendation|conclusion|next\s+day|next\s+week|next\s+month|"
+            r"buy|sell|hold|long|short|neutral|outperform|underperform|overweight|underweight|accumulate|reduce"
+            r")\b",
+            re.IGNORECASE,
+        )
+
+        head = report_text[:head_chars]
+        tail_start = max(0, len(report_text) - tail_chars)
+        tail = report_text[tail_start:]
+
+        snippets = []
+        used_intervals = [(0, head_chars), (tail_start, len(report_text))]
+        matches = list(keyword_re.finditer(report_text))
+        # Prefer later matches because the final recommendation is often there,
+        # but keep a few early ones for context.
+        selected = matches[:3] + matches[-max_snippets:]
+        seen_centers = set()
+        for m in selected:
+            center = m.start()
+            if center in seen_centers:
+                continue
+            seen_centers.add(center)
+            start = max(0, center - snippet_radius)
+            end = min(len(report_text), center + snippet_radius)
+            # Skip snippets already covered by head/tail.
+            if any(start >= a and end <= b for a, b in used_intervals):
+                continue
+            snippets.append(report_text[start:end])
+            used_intervals.append((start, end))
+            if len(snippets) >= max_snippets:
+                break
+
+        parts = [
+            "[BEGINNING OF REPORT]\n" + head,
+            *[
+                f"[RECOMMENDATION-RELATED SNIPPET {i + 1}]\n{s}"
+                for i, s in enumerate(snippets)
+            ],
+            "[ENDING OF REPORT]\n" + tail,
+        ]
+        context = "\n\n...\n\n".join(parts)
+        if len(context) > max_chars:
+            # Preserve the end even after final clipping.
+            keep_head = max_chars - tail_chars - 200
+            context = context[:keep_head] + "\n\n... [middle clipped] ...\n\n[ENDING OF REPORT]\n" + tail
+        return context
+
+    def _json_array_from_response(self, response: str) -> List[Dict]:
+        response = response.strip()
+        response = re.sub(r"^```json\s*", "", response, flags=re.IGNORECASE)
+        response = re.sub(r"^```\s*", "", response)
+        response = re.sub(r"\s*```$", "", response)
+
+        try:
+            parsed = json.loads(response)
+            if isinstance(parsed, list):
+                return parsed
+        except Exception:
+            pass
+
+        decoder = json.JSONDecoder()
+        for i, ch in enumerate(response):
+            if ch != "[":
+                continue
+            try:
+                parsed, _ = decoder.raw_decode(response[i:])
+                if isinstance(parsed, list):
+                    return parsed
+            except Exception:
+                continue
+        raise ValueError("Could not parse JSON array from extraction response")
+
+    def _normalize_timeframe(self, value: str) -> Optional[str]:
+        text = str(value or "").strip().lower()
+        if "day" in text or "1d" in text or "short-term" in text:
+            return "Day"
+        if "week" in text or "7d" in text or "near-term" in text:
+            return "Week"
+        if "month" in text or "30d" in text or "medium-term" in text:
+            return "Month"
+        return None
+
+    def _normalize_recommendation(self, value: str) -> str:
+        text = str(value or "").strip().upper()
+        if text in {"BUY", "SELL", "HOLD"}:
+            return text
+        # Guard against prompt-placeholder style outputs such as "BUY/SELL/HOLD".
+        if "BUY/SELL/HOLD" in text or {"BUY", "SELL", "HOLD"}.issubset(set(re.findall(r"\b(BUY|SELL|HOLD)\b", text))):
+            return "HOLD"
+
+        low = text.lower()
+        buy_terms = ["buy", "long", "bullish", "outperform", "overweight", "accumulate", "positive"]
+        sell_terms = ["sell", "short", "bearish", "underperform", "underweight", "reduce", "negative"]
+        hold_terms = ["hold", "neutral", "market perform", "equal weight"]
+
+        has_buy = any(re.search(rf"\b{re.escape(t)}\b", low) for t in buy_terms)
+        has_sell = any(re.search(rf"\b{re.escape(t)}\b", low) for t in sell_terms)
+        has_hold = any(re.search(rf"\b{re.escape(t)}\b", low) for t in hold_terms)
+
+        if has_buy and not has_sell and not has_hold:
+            return "BUY"
+        if has_sell and not has_buy and not has_hold:
+            return "SELL"
+        if has_hold and not has_buy and not has_sell:
+            return "HOLD"
+        return "HOLD"
+
+    def _clean_extracted_reason(self, reason) -> str:
+        text = str(reason or "").strip()
+        text = re.sub(r"\s+", " ", text)
+        if not text:
+            return "Not specified"
+        words = text.split()
+        if len(words) > 110:
+            text = " ".join(words[:110]) + "..."
+        return text
+
+    def _fallback_extract_recommendations(self, report_text: str) -> List[Dict]:
+        """Rule-based fallback used only if LLM JSON extraction fails."""
+        text = re.sub(r"\s+", " ", str(report_text or "")).strip()
+        search_text = text[-9000:] if len(text) > 9000 else text
+
+        by_tf = {}
+        for tf in ["Day", "Week", "Month"]:
+            pat = re.compile(
+                rf"(?:next\s+)?{tf}\s*[:\-–]\s*"
+                rf"(?P<rec>buy|sell|hold|long|short|neutral|outperform|underperform|accumulate|reduce)"
+                rf"(?P<reason>.*?)(?=(?:next\s+)?(?:day|week|month)\s*[:\-–]|final\s+recommendation|recommendation\s*:|conclusion\s*:|$)",
+                re.IGNORECASE,
+            )
+            m = pat.search(search_text)
+            if m:
+                by_tf[tf] = {
+                    "timeframe": tf,
+                    "recommendation": self._normalize_recommendation(m.group("rec")),
+                    "reason": self._clean_extracted_reason(m.group("reason").strip(" ;,.:-") or "Timeframe-specific recommendation stated in report"),
+                }
+
+        if len(by_tf) < 3:
+            sentences = re.split(r"(?<=[.!?])\s+", search_text)
+            keyword_re = re.compile(
+                r"\b(final recommendation|recommend|rating|conclusion|investment thesis|buy|sell|hold|long|short|neutral|outperform|underperform)\b",
+                re.IGNORECASE,
+            )
+            candidates = [s for s in sentences if keyword_re.search(s)]
+            overall = candidates[-1] if candidates else "No explicit recommendation reason found"
+            overall_rec = self._normalize_recommendation(overall)
+            overall_reason = self._clean_extracted_reason(overall)
+            for tf in ["Day", "Week", "Month"]:
+                by_tf.setdefault(
+                    tf,
+                    {
+                        "timeframe": tf,
+                        "recommendation": overall_rec,
+                        "reason": overall_reason,
+                    },
+                )
+
+        return [by_tf[tf] for tf in ["Day", "Week", "Month"]]
+
+    def extract_recommendations(self, report_text: str) -> List[Dict]:
+        extraction_text = self._build_extraction_context(report_text)
+
+        prompt = self.EXTRACTION_PROMPT.format(report_text=extraction_text)
 
         try:
             response = self._chat_completion(
                 messages=[{"role": "user", "content": prompt}],
                 temperature=0.1
             )
-            response = response.strip()
-            response = re.sub(r'^```json\s*', '', response)
-            response = re.sub(r'^```\s*', '', response)
-            response = re.sub(r'\s*```$', '', response)
 
-            recommendations = json.loads(response)
+            recommendations = self._json_array_from_response(response)
             if not isinstance(recommendations, list):
                 raise ValueError("Response is not a list")
 
-            valid_recs = []
+            valid_by_timeframe = {}
             for rec in recommendations:
                 if isinstance(rec, dict) and 'timeframe' in rec:
-                    timeframe = rec.get('timeframe', '').strip()
-                    recommendation = rec.get('recommendation', 'HOLD').upper().strip()
-                    reason = rec.get('reason', 'Not specified')
+                    timeframe = self._normalize_timeframe(rec.get('timeframe', ''))
+                    if not timeframe:
+                        continue
+                    recommendation = self._normalize_recommendation(rec.get('recommendation', 'HOLD'))
+                    reason = self._clean_extracted_reason(rec.get('reason', 'Not specified'))
 
-                    if recommendation not in ['BUY', 'SELL', 'HOLD']:
-                        if 'buy' in recommendation.lower() or 'bullish' in recommendation.lower():
-                            recommendation = 'BUY'
-                        elif 'sell' in recommendation.lower() or 'bearish' in recommendation.lower():
-                            recommendation = 'SELL'
-                        else:
-                            recommendation = 'HOLD'
-
-                    valid_recs.append({
+                    valid_by_timeframe[timeframe] = {
                         'timeframe': timeframe,
                         'recommendation': recommendation,
                         'reason': reason
-                    })
+                    }
 
-            timeframes = {r['timeframe'] for r in valid_recs}
             for tf in ['Day', 'Week', 'Month']:
-                if tf not in timeframes:
-                    valid_recs.append({
+                if tf not in valid_by_timeframe:
+                    valid_by_timeframe[tf] = {
                         'timeframe': tf,
                         'recommendation': 'HOLD',
                         'reason': 'Not explicitly mentioned'
-                    })
+                    }
 
+            valid_recs = [valid_by_timeframe[tf] for tf in ['Day', 'Week', 'Month']]
             logger.info(f"Extracted {len(valid_recs)} recommendations")
             return valid_recs
 
         except Exception as e:
             logger.error(f"Failed to extract recommendations: {e}")
-            return [
-                {'timeframe': 'Day', 'recommendation': 'HOLD', 'reason': 'Extraction failed'},
-                {'timeframe': 'Week', 'recommendation': 'HOLD', 'reason': 'Extraction failed'},
-                {'timeframe': 'Month', 'recommendation': 'HOLD', 'reason': 'Extraction failed'}
-            ]
+            return self._fallback_extract_recommendations(report_text)
 
     def _parse_code(self, text: str) -> Optional[str]:
         match = self.code_pattern.search(text)
@@ -530,6 +697,27 @@ Rules:
         return None
 
     def _parse_tool_call(self, text: str) -> Tuple[Optional[str], Optional[str]]:
+        xml_block = re.search(r'<tool_call>\s*(.*?)\s*</tool_call>', text, re.DOTALL | re.IGNORECASE)
+        if xml_block:
+            raw_json = xml_block.group(1).strip()
+            # Some Qwen-family models copy Python-format escaped JSON from the
+            # prompt and emit doubled braces: {{"name": ..., "arguments": {{...}}}}
+            # Normalize that into valid JSON before parsing.
+            candidates = [
+                raw_json,
+                raw_json.replace("{{", "{").replace("}}", "}"),
+            ]
+            for candidate in candidates:
+                try:
+                    tool_json = json.loads(candidate)
+                    tool_name = tool_json.get('name', '')
+                    arguments = tool_json.get('arguments', {})
+                    query = arguments.get('query', '')
+                    if tool_name and query:
+                        return tool_name, query
+                except json.JSONDecodeError:
+                    continue
+
         match = self.tool_call_pattern.search(text)
         if not match:
             match = self.tool_call_pattern_bare.search(text)
@@ -724,6 +912,7 @@ Rules:
         consecutive_no_action = 0
         final_verdict = "INCONCLUSIVE"
         answer_content = ""
+        force_final_sent = False
 
         while rounds < max_rounds:
             rounds += 1
@@ -764,6 +953,14 @@ Rules:
                         result = "Tools disabled for this experiment."
                     trace += f"<CodeResult><![CDATA[\n{result}\n]]></CodeResult>\n"
                     messages.append({"role": "user", "content": result})
+                    if use_tools and not force_final_sent and sum(tool_usage.values()) >= 4:
+                        final_nudge = (
+                            "You have gathered enough evidence. Do NOT call more tools. "
+                            "Now provide the final answer only, using the exact <answer> format."
+                        )
+                        messages.append({"role": "user", "content": final_nudge})
+                        trace += f"<SystemNudge>{final_nudge}</SystemNudge>\n"
+                        force_final_sent = True
                     trace += "</Step>\n"
                     continue
 
@@ -779,6 +976,18 @@ Rules:
                         result = "Tools disabled for this experiment."
                     trace += f"<ToolResult><![CDATA[\n{result}\n]]></ToolResult>\n"
                     messages.append({"role": "user", "content": result})
+                    if use_tools and not force_final_sent:
+                        used_tools = sum(1 for v in tool_usage.values() if v > 0)
+                        total_tools = sum(tool_usage.values())
+                        repeated_same_tool = tool_name in tool_usage and tool_usage[tool_name] >= 3
+                        if total_tools >= 4 or used_tools >= 2 or repeated_same_tool:
+                            final_nudge = (
+                                "You have gathered enough evidence. Do NOT call more tools or repeat searches. "
+                                "Now provide the final answer only, using the exact <answer> format."
+                            )
+                            messages.append({"role": "user", "content": final_nudge})
+                            trace += f"<SystemNudge>{final_nudge}</SystemNudge>\n"
+                            force_final_sent = True
                     trace += "</Step>\n"
                     continue
 
