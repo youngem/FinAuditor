@@ -27,17 +27,16 @@ FINAL_VERDICT_PATTERN = re.compile(
     r"<FinalVerdict>(.*?)</FinalVerdict>", re.IGNORECASE
 )
 
-# Ground Truth 正则 (stock-price based labels)
 GT_DAY_LABEL_PATTERN = re.compile(r"<DayLabel>(.*?)</DayLabel>", re.IGNORECASE)
 GT_WEEK_LABEL_PATTERN = re.compile(r"<WeekLabel>(.*?)</WeekLabel>", re.IGNORECASE)
 GT_MONTH_LABEL_PATTERN = re.compile(r"<MonthLabel>(.*?)</MonthLabel>", re.IGNORECASE)
 
-# 人工 decision 正则 (用于辅助对比, 不作为主要 ground truth)
+
 GT_DAY_DECISION_PATTERN = re.compile(r"<DayDecision>(.*?)</DayDecision>", re.IGNORECASE)
 GT_WEEK_DECISION_PATTERN = re.compile(r"<WeekDecision>(.*?)</WeekDecision>", re.IGNORECASE)
 GT_MONTH_DECISION_PATTERN = re.compile(r"<MonthDecision>(.*?)</MonthDecision>", re.IGNORECASE)
 
-# Rubrics 评分正则
+
 RUBRICS_SCORE_PATTERN = re.compile(
     r'<Dimension name="(\w+)" score="(\d+)">', re.IGNORECASE
 )
@@ -82,7 +81,7 @@ class XMLResultParser:
                 "human_quality_scores": {},
             }
 
-            # 解析验证结果
+          
             for match in VERIFICATION_PATTERN.finditer(content):
                 timeframe = match.group(1).strip()
                 verification_content = match.group(2)
@@ -100,7 +99,7 @@ class XMLResultParser:
                     ),
                 }
 
-            # 解析 stock-price ground truth labels (真正的正确答案)
+          
             day_label = GT_DAY_LABEL_PATTERN.search(content)
             week_label = GT_WEEK_LABEL_PATTERN.search(content)
             month_label = GT_MONTH_LABEL_PATTERN.search(content)
@@ -111,7 +110,7 @@ class XMLResultParser:
                 "month_label": _safe_int(month_label.group(1) if month_label else 0),
             }
 
-            # 解析人工 decision (辅助对比)
+      
             day_dec = GT_DAY_DECISION_PATTERN.search(content)
             week_dec = GT_WEEK_DECISION_PATTERN.search(content)
             month_dec = GT_MONTH_DECISION_PATTERN.search(content)
@@ -122,25 +121,25 @@ class XMLResultParser:
                 "month_decision": _safe_int(month_dec.group(1) if month_dec else 0),
             }
 
-            # 解析 Rubrics 自动评分
+     
             for match in RUBRICS_SCORE_PATTERN.finditer(content):
                 dim_name = match.group(1)
                 dim_score = int(match.group(2))
                 result["rubrics_scores"][dim_name] = dim_score
 
-            # 解析 weighted rubrics 0-10 评分
+            
             for match in WEIGHTED_RUBRICS_SCORE10_PATTERN.finditer(content):
                 dim_name = match.group(1)
                 dim_score = float(match.group(2))
                 result["weighted_rubrics_scores10"][dim_name] = dim_score
 
-            # 解析 weighted rubrics 最终 1-7 维度分，用于和人工分直接比较
+        
             for match in WEIGHTED_RUBRICS_SCORE7_PATTERN.finditer(content):
                 dim_name = match.group(1)
                 dim_score = float(match.group(2))
                 result["weighted_rubrics_scores7"][dim_name] = dim_score
 
-            # 解析人工质量评分
+     
             for dim_name, pattern in HUMAN_QUALITY_PATTERNS.items():
                 match = pattern.search(content)
                 if match:
@@ -169,7 +168,7 @@ def load_ground_truth_from_csv(csv_path: str) -> Dict:
         df = pd.read_csv(csv_path)
         truth = {}
 
-        # 先从 actual_labels.json 读取真实股价涨跌
+  
         actual_labels = {}
         actual_labels_path = os.path.join(os.path.dirname(csv_path) or ".", "actual_labels.json")
         if os.path.exists(actual_labels_path):
@@ -184,7 +183,6 @@ def load_ground_truth_from_csv(csv_path: str) -> Dict:
             if not doc_id:
                 continue
 
-            # 优先用 actual_labels.json 里从股价算出来的真实涨跌
             if doc_id in actual_labels:
                 entry = actual_labels[doc_id]
                 truth[doc_id] = {
@@ -233,11 +231,11 @@ def calculate_accuracy(
             truth = result.get("ground_truth_labels", {})
         actual = truth.get(gt_key, 0)
 
-        # 跳过 INCONCLUSIVE
+       
         if verdict == "INCONCLUSIVE":
             continue
 
-        # 报告建议是否和实际一致
+   
         analyst_right = False
         if recommendation == "BUY" and actual == 1:
             analyst_right = True
@@ -266,9 +264,7 @@ def calculate_accuracy(
 
 
 def calculate_rubrics_correlation(results: List[Dict], score_key: str = "rubrics_scores") -> Dict:
-    """
-    计算系统 Rubrics 评分与人工 Likert 评分的 Pearson 和 Spearman 相关系数
-    """
+   
     dimensions = ["Clarity", "Logic", "Persuasiveness", "Readability", "Usefulness"]
     correlations = {}
 
@@ -310,7 +306,7 @@ def calculate_rubrics_correlation(results: List[Dict], score_key: str = "rubrics
 def evaluate_experiment(
     experiment_id: str, results_root: str, truth_map: Dict
 ) -> Dict:
-    """评估单个实验"""
+
     pattern = os.path.join(results_root, experiment_id, "*.xml")
     files = sorted(glob.glob(pattern))
 
@@ -332,12 +328,11 @@ def evaluate_experiment(
 
     metrics = {"experiment": label}
 
-    # 计算准确率
     for tf in ["Day", "Week", "Month"]:
         acc = calculate_accuracy(results, truth_map, tf, experiment_id)
         metrics[f"{tf}_accuracy"] = acc
 
-    # 如果是 full system, 额外计算 rubrics 相关系数
+ 
     if experiment_id == "fincritic_full":
         correlations = calculate_rubrics_correlation(results)
         metrics["rubrics_correlations"] = correlations
@@ -370,7 +365,7 @@ def main():
         print("No results found.")
         return
 
-    #  准确率表
+ 
     df = pd.DataFrame(all_metrics)
     target_cols = ["experiment", "Day_accuracy", "Week_accuracy", "Month_accuracy"]
     final_cols = [c for c in target_cols if c in df.columns]
@@ -391,7 +386,6 @@ def main():
     df.to_csv(output_path, index=False)
     print(f"\nSaved to: {output_path}")
 
-    # Rubrics 相关系数表
     if rubrics_corr:
         print("\n" + "=" * 70)
         print("RUBRICS CORRELATION (System Scores vs Human Likert Scores)")
