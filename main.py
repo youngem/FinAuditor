@@ -74,7 +74,6 @@ class FinCriticSystem:
         logger.info(f"Dataset: {dataset}")
         logger.info("=" * 60)
 
-        # 加载数据集配置
         if dataset not in DATASET_CONFIGS:
             raise ValueError(
                 f"Unknown dataset: {dataset}. "
@@ -82,7 +81,7 @@ class FinCriticSystem:
             )
         self.dataset_config = DATASET_CONFIGS[dataset]
 
-        # 选择实验
+        
         if experiments:
             self.experiments = [EXPERIMENTS[e] for e in experiments if e in EXPERIMENTS]
         else:
@@ -93,13 +92,12 @@ class FinCriticSystem:
         PathConfig.ensure_directories()
         self._run_preflight_checks()
 
-        # 初始化 OpenAI client
+        
         self.client = OpenAI(
             api_key=self.current_api_key,
             base_url=APIConfig.SILICONFLOW_BASE_URL,
         )
 
-        # 初始化 verification agent
         self.agent = VerificationAgent(
             client=self.client,
             model=APIConfig.MODEL_NAME,
@@ -107,7 +105,6 @@ class FinCriticSystem:
             reasoning_cooldown=SystemConfig.REASONING_COOLDOWN,
         )
 
-        # 初始化 rubrics evaluator
         self.rubrics_evaluator = RubricsEvaluator(
             client=self.client,
             model=APIConfig.MODEL_NAME,
@@ -121,7 +118,7 @@ class FinCriticSystem:
             cooldown=SystemConfig.REASONING_COOLDOWN,
         )
 
-        # 初始化 data loader (使用数据集配置)
+       
         ds = self.dataset_config
         self.loader = ResearchDataLoader(
             csv_path=ds["csv_path"],
@@ -130,7 +127,7 @@ class FinCriticSystem:
             column_mapping=ds.get("column_mapping"),
         )
 
-        # 初始化 Serper (可选)
+        
         api_keys = [key.strip() for key in APIConfig.SERPER_API_KEYS if key.strip()]
         self.serper_tool = (
             SerperSearchTool(api_keys=api_keys, base_url=APIConfig.SERPER_URL)
@@ -138,7 +135,7 @@ class FinCriticSystem:
             else None
         )
 
-        # 加载 checkpoint
+    
         self.checkpoint_path = SystemConfig.CHECKPOINT_FILE
         self.processed_docs = self._load_checkpoint() if resume else set()
 
@@ -192,10 +189,7 @@ class FinCriticSystem:
             f.write("\n</VerificationReport>")
 
     def _process_direct_scoring(self, item: dict, experiment: dict) -> str:
-        """
-        baseline_direct_scoring 的专用处理路径
-        LLM 直接打 1-7 分, 不经过 verification 也不用 checklist
-        """
+       
         doc_id = item["doc_id"]
         ticker = item["ticker"]
         report_text = item["report_text"]
@@ -234,11 +228,7 @@ class FinCriticSystem:
         return full_xml
 
     def process_single_report(self, item: dict, experiment: dict) -> str:
-        """
-        Process a single report with given experiment configuration
-        V4: baseline_direct_scoring 走独立路径;
-            其余实验传递 experiment_config 给 verification_agent
-        """
+       
         doc_id = item["doc_id"]
         ticker = item["ticker"]
         report_text = item["report_text"]
@@ -247,22 +237,22 @@ class FinCriticSystem:
             f"Processing: {doc_id} ({ticker}) | Experiment: {experiment['label']}"
         )
 
-        # baseline_direct_scoring: 只做 LLM 直接打分, 不做 verification
+      
         if experiment["id"] == "baseline_direct_scoring":
             return self._process_direct_scoring(item, experiment)
 
-        # 初始化 semantic search engine
+        
         try:
             semantic_engine = SemanticSearchEngine(item["transcript_path"])
         except Exception as e:
             logger.error(f"Failed to load semantic engine: {e}")
             return f"<e>Failed to load transcript: {e}</e>"
 
-        # 初始化 stock data
+      
         try:
             stock_provider = StockDataProvider(item["stock_csv_path"])
             code_interpreter = CodeInterpreter()
-            # 截断股价数据到财报日期之前
+          
             earnings_date = item.get("earnings_date")
             if earnings_date:
                 import pandas as pd
@@ -273,7 +263,7 @@ class FinCriticSystem:
             logger.error(f"Failed to load stock data: {e}")
             return f"<e>Failed to load stock data: {e}</e>"
 
-        # 构建工具字典 (只放实际可用的工具)
+      
         tools = {
             "semantic_search": (
                 semantic_engine
@@ -298,7 +288,7 @@ class FinCriticSystem:
             "has_tables": item.get("has_table", False),
         }
 
-        # ===== 第一部分: 验证推荐 (Verification) =====
+      
         try:
             xml_output = self.agent.verify_report(
                 report_text=report_text,
@@ -311,7 +301,7 @@ class FinCriticSystem:
             logger.error(f"Verification failed: {e}")
             xml_output = f"<e>{str(e)}</e>"
 
-        # ===== 第二部分: Rubrics 质量评估 =====
+       
         rubrics_xml = ""
         if not self.skip_rubrics:
             try:
@@ -324,7 +314,7 @@ class FinCriticSystem:
                 logger.error(f"Rubrics evaluation failed: {e}")
                 rubrics_xml = f"<RubricsEvaluation><e>{str(e)}</e></RubricsEvaluation>"
 
-        # ===== 构建完整 XML =====
+        
         earnings_date = item.get("earnings_date", "unknown")
         full_xml = f"""<ReportID>{doc_id}</ReportID>
 <Ticker>{ticker}</Ticker>
@@ -368,7 +358,7 @@ class FinCriticSystem:
             "experiments": {exp["id"]: [] for exp in self.experiments},
         }
 
-        # 对每个实验加载对应配置的数据
+      
         for experiment in self.experiments:
             include_tables = experiment.get("include_tables", True)
             table_removal_mode = experiment.get("table_removal_mode", "relational_text")
@@ -403,7 +393,7 @@ class FinCriticSystem:
                     SystemConfig.RESULTS_PATH, experiment["id"], f"{doc_id}.xml"
                 )
 
-                # 断点续传
+      
                 if self.resume and os.path.exists(output_path):
                     logger.info(f"  Skipping {doc_id} (exists)")
                     results["experiments"][experiment["id"]].append(output_path)
@@ -425,7 +415,7 @@ class FinCriticSystem:
 
                 time.sleep(SystemConfig.VERIFICATION_COOLDOWN)
 
-        # 汇总
+    
         logger.info("\n" + "=" * 80)
         logger.info("EXPERIMENTS COMPLETE")
         logger.info("=" * 80)
