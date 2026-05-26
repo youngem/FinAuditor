@@ -1,13 +1,4 @@
-"""
-run_rubrics_only.py
-只跑 rubrics 质量评估，不跑 verification
-断点续传：已有结果的 doc_id 会跳过
 
-用法:
-  python run_rubrics_only.py
-  python run_rubrics_only.py --max-items 10
-  python run_rubrics_only.py --worker-id 0
-"""
 import os
 import re
 import time
