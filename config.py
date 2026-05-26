@@ -52,12 +52,11 @@ class APIConfig:
 
 class SystemConfig:
     """System Configuration"""
-    # LLM 设置
+    
     MAX_REASONING_STEPS = 15
     TEMPERATURE = 0.3
     MAX_TOKENS = 2048
-    # rubrics评估每个维度有5-6个checklist项, 每项需要evidence+reason,
-    # 输出较长, 需要更大的token上限
+  
     RUBRICS_MAX_TOKENS = 4096
     # Rubrics evaluation modes:
     # - binary: original yes/no checklist scoring, mapped to 1-7
@@ -66,31 +65,30 @@ class SystemConfig:
     #   checklist entry defines "weight".
     RUBRICS_EVAL_MODES = os.getenv("RUBRICS_EVAL_MODES", "binary,weighted")
 
-    # 冷却时间(秒)
+    
     EXTRACTION_COOLDOWN = 1.0
     VERIFICATION_COOLDOWN = 1.0
     REASONING_COOLDOWN = 1.0
 
-    # 处理设置
+  
     CHUNK_SIZE = 3000
     MAX_CLAIMS_PER_REPORT = 20
     VERIFICATION_MODE = "recommendations"
 
-    # 路径
     CSV_PATH = "publicData.csv"
     ECTSUM_PATH = "ECTsum"
     STOCK_PATH = "stock_data_akshare"
     RESULTS_PATH = "results"
     CHECKPOINT_FILE = os.path.join(RESULTS_PATH, "experiment_checkpoint.json")
 
-    # Ground Truth 映射
+ 
     DECISION_LABELS = {1: "BUY", 0: "HOLD", -1: "SELL"}
     DIRECTION_LABELS = {1: "UP", -1: "DOWN", 0: "FLAT"}
 
-    # 验证阈值
+
     HOLD_THRESHOLD_PCT = 1.0
 
-    # 季度结束到财报日期偏移量(近似)
+
     QUARTER_TO_EARNINGS_DAYS = 25
 
 
@@ -108,8 +106,8 @@ class PathConfig:
 
 
 RUBRICS = {
-    # 维度一: Clarity
-    # 读者无需额外信息，能否快速准确地定位投资结论、关键财务数据及其分析解释
+  
+  
     "Clarity": {
         "description": (
             "Whether the reader can quickly and accurately locate the investment "
@@ -189,10 +187,7 @@ RUBRICS = {
         "score_formula": "score = round(1 + (C_yes / 6) * 6)",
     },
 
-    # -------------------------------------------------------------------------
-    # 维度二: Logic
-    # 从财务数据到投资结论的推理链是否完整、方向一致、内部无矛盾
-    # -------------------------------------------------------------------------
+    
     "Logic": {
         "description": (
             "Whether the reasoning chain from financial data to investment conclusion "
@@ -265,10 +260,7 @@ RUBRICS = {
         "score_formula": "score = round(1 + (L_yes / 5) * 6)",
     },
 
-    # -------------------------------------------------------------------------
-    # 维度三: Persuasiveness
-    # 报告是否能令读者对投资建议产生足够信心，愿意据此采取行动
-    # -------------------------------------------------------------------------
+   
     "Persuasiveness": {
         "description": (
             "Whether the report can instill sufficient confidence in the reader "
@@ -335,10 +327,7 @@ RUBRICS = {
         "score_formula": "score = round(1 + (P_yes / 5) * 6)",
     },
 
-    # -------------------------------------------------------------------------
-    # 维度四: Readability
-    # 读者阅读时的体验质量，涵盖语言流畅度、信息密度适当性和内容组织
-    # -------------------------------------------------------------------------
+    
     "Readability": {
         "description": (
             "Quality of the reading experience, covering language fluency, "
@@ -407,10 +396,7 @@ RUBRICS = {
         "score_formula": "score = round(1 + (R_yes / 5) * 6)",
     },
 
-    # -------------------------------------------------------------------------
-    # 维度五: Usefulness
-    # 报告对读者做出实际投资决策(Buy/Sell/Hold)的直接帮助程度
-    # -------------------------------------------------------------------------
+
     "Usefulness": {
         "description": (
             "The degree to which the report directly helps the reader make actual "
@@ -481,7 +467,7 @@ RUBRICS = {
     },
 }
 
-# Rubrics 评估流程说明
+
 RUBRICS_EVALUATION_PROTOCOL = (
     "For each checklist question, the evaluator must complete three steps:\n"
     "1. Find direct evidence from the report text (quote original text, 10-30 words)\n"
@@ -493,7 +479,6 @@ RUBRICS_EVALUATION_PROTOCOL = (
     "as evidence and default to 'no'."
 )
 
-# 汇总计算公式
 RUBRICS_SCORE_FORMULA = (
     "C_score = round(1 + (C_yes / 6) * 6)  # 6 questions\n"
     "L_score = round(1 + (L_yes / 5) * 6)  # 5 questions\n"
@@ -609,7 +594,7 @@ DATASET_CONFIGS = {
         "csv_path": "publicData.csv",
         "ectsum_path": "ECTsum",
         "stock_path": "stock_data_akshare",
-        # CSV 列映射
+        
         "column_mapping": {
             "doc_id": "doc_id",
             "company_name": "company_name",
