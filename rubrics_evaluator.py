@@ -1,10 +1,4 @@
-"""
-Rubrics Evaluator - V2
-LLM-as-a-Judge with checklist-based rubrics for investment report quality evaluation.
 
-Uses the RUBRICS defined in config.py (translated from Investment_Report_Evaluation_Rubrics.pdf).
-Supports: tool-augmented evaluation (search + code), table-aware scoring, white-box reasoning trace.
-"""
 import re
 import json
 import time
@@ -22,7 +16,7 @@ from config import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-# rubrics评估使用独立的token上限, 因为需要输出evidence和reason
+
 RUBRICS_TOKEN_LIMIT = getattr(SystemConfig, "RUBRICS_MAX_TOKENS", 4096)
 QUALITY_DIMENSIONS = ["Clarity", "Logic", "Persuasiveness", "Readability", "Usefulness"]
 
@@ -56,20 +50,10 @@ def _configured_modes() -> List[str]:
 
 
 def build_rubrics_prompt(report_text: str, dimension: str) -> str:
-    """
-    构建单个维度的 rubrics 评估 prompt
-
-    Args:
-        report_text: 投资报告全文
-        dimension: 维度名称 (Clarity / Logic / Persuasiveness / Readability / Usefulness)
-
-    Returns:
-        完整的 prompt 字符串
-    """
+   
     rubric = RUBRICS[dimension]
     checklist = rubric["checklist"]
 
-    # 构建 checklist 字符串
     checklist_str = ""
     for qid, qdata in checklist.items():
         checklist_str += (
@@ -186,15 +170,7 @@ Now evaluate the report:"""
 
 
 def parse_rubrics_response(response_text: str, dimension: str) -> Dict:
-    """
-    解析 LLM 返回的 rubrics 评估结果
-
-    支持三种答案: yes / no / na
-    na 表示该题不适用（如 C6 表格题在无表格报告中），从分母中排除。
-
-    新格式: ITEM C1 | ANSWER: yes | EVIDENCE: "quote" | REASON: explanation
-    兼容旧格式: C1: yes -- evidence -- reason
-    """
+  
     rubric = RUBRICS[dimension]
     total_questions = rubric["total_questions"]
 
@@ -207,7 +183,7 @@ def parse_rubrics_response(response_text: str, dimension: str) -> Dict:
         reason = ""
         answer = None
 
-        # 策略1: 新格式 ITEM C1 | ANSWER: yes/no/na | EVIDENCE: ... | REASON: ...
+        
         new_pattern = (
             rf"ITEM\s+{qid}\s*\|\s*ANSWER\s*:\s*(yes|no|na|n/a)\s*"
             rf"\|\s*EVIDENCE\s*:\s*(.*?)\s*"
@@ -221,7 +197,7 @@ def parse_rubrics_response(response_text: str, dimension: str) -> Dict:
             evidence = match.group(2).strip().strip('"').strip("'")
             reason = match.group(3).strip()
         else:
-            # 策略2: 旧格式 C1: yes -- evidence -- reason
+           
             old_pattern = rf"{qid}\s*:\s*(yes|no|na|n/a)\s*--\s*(.+?)\s*--\s*(.+)"
             match = re.search(old_pattern, response_text, re.IGNORECASE)
             if match:
@@ -231,7 +207,7 @@ def parse_rubrics_response(response_text: str, dimension: str) -> Dict:
                 evidence = match.group(2).strip().strip('"').strip("'")
                 reason = match.group(3).strip()
             else:
-                # 策略3: 宽松匹配
+             
                 fallback_pattern = rf"(?:ITEM\s+)?{qid}\s*[:\|]\s*(?:ANSWER\s*:\s*)?(yes|no|na|n/a)"
                 match = re.search(fallback_pattern, response_text, re.IGNORECASE)
                 if match:
@@ -258,7 +234,7 @@ def parse_rubrics_response(response_text: str, dimension: str) -> Dict:
                 "reason": "Failed to parse LLM response for this item.",
             }
 
-    # 计算分数 (1-7 scale)，排除 na 项
+
     applicable = total_questions - na_count
     if applicable > 0:
         score = round(1 + (yes_count / applicable) * 6)
@@ -278,15 +254,7 @@ def parse_rubrics_response(response_text: str, dimension: str) -> Dict:
 
 
 def parse_weighted_rubrics_response(response_text: str, dimension: str) -> Dict:
-    """
-    Parse 0-10 weighted rubric scoring output.
-
-    Output lines are expected as:
-    ITEM C1 | SCORE: 8 | EVIDENCE: "..." | REASON: ...
-
-    Weights come from RUBRICS[dimension]["checklist"][qid]["weight"] if present;
-    otherwise each item has weight 1.0.
-    """
+    
     rubric = RUBRICS[dimension]
     results = {}
     weighted_sum = 0.0
@@ -340,10 +308,7 @@ def parse_weighted_rubrics_response(response_text: str, dimension: str) -> Dict:
     }
 
 class RubricsEvaluator:
-    """
-    使用 LLM 和 checklist rubrics 对投资报告进行多维度质量评估
-    提供白盒评估过程 (每个打分都有证据和理由)
-    """
+  
 
     def __init__(
         self,
@@ -360,10 +325,7 @@ class RubricsEvaluator:
         self.modes = modes or _configured_modes()
 
     def _chat_completion(self, prompt: str) -> str:
-        """
-        调用 LLM API, 带智能重试
-        429限流时等待更长时间, 其他错误用指数退避
-        """
+        
         max_retries = 5
         for attempt in range(max_retries):
             try:
@@ -401,16 +363,7 @@ class RubricsEvaluator:
     def evaluate_single_dimension(
         self, report_text: str, dimension: str
     ) -> Dict:
-        """
-        评估单个维度
-
-        Args:
-            report_text: 报告文本
-            dimension: 维度名称
-
-        Returns:
-            评估结果字典
-        """
+       
         if dimension not in RUBRICS:
             raise ValueError(f"Unknown dimension: {dimension}. Available: {list(RUBRICS.keys())}")
 
@@ -590,7 +543,7 @@ class RubricsEvaluator:
 
 
 if __name__ == "__main__":
-    # 测试代码
+    
     test_report = """
     Investment Report: Medtronic (MDT) Q2 2022 Earnings Analysis
 
@@ -618,12 +571,12 @@ if __name__ == "__main__":
     print("(This test only validates prompt building and response parsing)")
     print()
 
-    # 测试 prompt 构建
+    
     for dim in ["Clarity", "Logic", "Persuasiveness", "Readability", "Usefulness"]:
         prompt = build_rubrics_prompt(test_report, dim)
         print(f"{dim} prompt length: {len(prompt)} chars")
-
-    # 测试响应解析
+        
+    
     mock_response = """
 C1: yes -- "We recommend a BUY on MDT shares" -- Explicit buy recommendation in executive summary.
 C2: yes -- "Executive Summary: We recommend a BUY" -- Conclusion in opening section.
@@ -640,7 +593,7 @@ SUMMARY: 6 / 6
         re_ = qr['reason'][:50] + "..." if len(qr['reason']) > 50 else qr['reason']
         print(f"  {qid}: {qr['answer']} | E: {ev} | R: {re_}")
 
-    # 测试新格式
+   
     mock_response_new = """
 ITEM C1 | ANSWER: yes | EVIDENCE: "We recommend a BUY on MDT shares based on strong quarterly results" | REASON: Explicit buy recommendation in opening paragraph.
 ITEM C2 | ANSWER: yes | EVIDENCE: "Recommendation: BUY with a 12-month price target of $120" | REASON: Conclusion restates buy rating with price target.
