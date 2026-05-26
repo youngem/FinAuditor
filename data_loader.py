@@ -2,12 +2,6 @@
 Data Loader - V3
 Multi-modal data alignment: report - transcript - stock data
 Supports: multi-dataset, table detection/removal, stock-price ground truth
-
-V3 changes vs V2:
-  1. New: _estimate_earnings_date() - 从 company_name 推算 earnings call 日期
-  2. Fix: 表格检测顺序 - 先在原始 HTML 上检测，再清理
-  3. New: stock CSV 时间覆盖校验 - 跳过日期不在范围内的数据项
-  4. New: item 字典新增 earnings_date 字段
 """
 import os
 import re
@@ -20,31 +14,25 @@ from difflib import SequenceMatcher
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-
-# =============================================================================
-# 表格检测与移除工具函数
-# =============================================================================
+=============
 
 def detect_tables_in_text(text: str) -> bool:
-    """
-    检测报告文本中是否包含表格
-    检查 HTML table 标签, Markdown 表格, 以及制表符对齐的数字表格
-    """
+    
     if not text:
         return False
 
-    # HTML 表格
+
     if re.search(r"<table[\s>]", text, re.IGNORECASE):
         return True
 
-    # Markdown 表格 (至少一行 | xxx | xxx |)
+
     if re.search(r"\|.+\|.+\|", text):
-        # 需要至少两行才确认是表格
+  
         pipe_lines = [line for line in text.split("\n") if re.match(r"\s*\|.+\|", line)]
         if len(pipe_lines) >= 2:
             return True
 
-    # 制表符对齐的数字列 (连续3行以上有2个以上tab分隔的数字)
+ 
     tab_number_lines = 0
     for line in text.split("\n"):
         cells = re.split(r"\t+", line.strip())
@@ -60,20 +48,15 @@ def detect_tables_in_text(text: str) -> bool:
 
 
 def delete_tables_from_text(text: str) -> str:
-    """
-    从报告文本中完全删除表格, 替换为占位符
-    这是最粗暴的方式, 用作ablation实验的对照组 (baseline)
-    对比: remove_tables_from_text() 会保留数据关系
-    """
+   
     if not text:
         return text
 
     result = text
 
-    # 删除 HTML 表格
     result = re.sub(r"<table[\s\S]*?</table>", " [TABLE REMOVED] ", result, flags=re.IGNORECASE)
 
-    # 删除 Markdown 表格
+ 
     lines = result.split("\n")
     cleaned_lines = []
     in_table = False
@@ -89,7 +72,7 @@ def delete_tables_from_text(text: str) -> str:
 
     result = "\n".join(cleaned_lines)
 
-    # 删除制表符对齐的数字块
+
     lines = result.split("\n")
     cleaned_lines = []
     tab_block = []
@@ -117,29 +100,7 @@ def delete_tables_from_text(text: str) -> str:
 
 
 def convert_table_to_relational_text(table_html: str) -> str:
-    """
-    将单个HTML表格转为保留行列关系的结构化文本
-
-    设计思路:
-    - 保留同一行内各列的对应关系 (横向: 同一指标跨时间)
-    - 保留同一列内各行的对应关系 (纵向: 同一时间跨指标)
-    - 显式标注行列坐标, 让LLM能重建二维关系
-
-    例如:
-    | Metric  | Q2    | Q3    | YoY   |
-    | Revenue | $1.8B | $2.1B | +15%  |
-    | Net Inc | $0.3B | $0.2B | -33%  |
-
-    转为:
-    [Structured Data - 2 rows x 4 columns]
-    Row "Revenue": Q2=$1.8B, Q3=$2.1B, YoY=+15%
-    Row "Net Inc": Q2=$0.3B, Q3=$0.2B, YoY=-33%
-    Cross-row comparison under same columns:
-      Column "Q2": Revenue=$1.8B vs Net Inc=$0.3B
-      Column "Q3": Revenue=$2.1B vs Net Inc=$0.2B
-      Column "YoY": Revenue=+15% vs Net Inc=-33%
-    [End Structured Data]
-    """
+  
     try:
         soup = BeautifulSoup(table_html, "html.parser")
         table = soup.find("table")
@@ -150,13 +111,13 @@ def convert_table_to_relational_text(table_html: str) -> str:
         if not rows:
             return ""
 
-        # 提取表头
+    
         headers = []
         first_row = rows[0]
         for cell in first_row.find_all(["th", "td"]):
             headers.append(cell.get_text(strip=True))
 
-        # 提取数据行, 每行存为 {row_label: str, cells: list}
+ 
         data_rows = []
         for row in rows[1:]:
             cells = [cell.get_text(strip=True) for cell in row.find_all(["td", "th"])]
@@ -164,7 +125,7 @@ def convert_table_to_relational_text(table_html: str) -> str:
                 data_rows.append(cells)
 
         if not data_rows:
-            # 如果没有数据行, 可能表头本身就是数据
+         
             if headers:
                 return f"[Data: {', '.join(h for h in headers if h)}]"
             return ""
@@ -175,9 +136,9 @@ def convert_table_to_relational_text(table_html: str) -> str:
         parts = []
         parts.append(f"[Structured Data - {n_rows} data rows x {n_cols} columns]")
 
-        # 第一部分: 逐行输出, 保留横向关系 (同一行内跨列对比)
+   
         for row_cells in data_rows:
-            # 第一列通常是行标签(指标名)
+      
             row_label = row_cells[0] if row_cells else "?"
             if headers and len(headers) > 1 and len(row_cells) > 1:
                 # 将每个数据与对应的列头配对
@@ -194,8 +155,7 @@ def convert_table_to_relational_text(table_html: str) -> str:
             else:
                 parts.append(f'Row: {", ".join(c for c in row_cells if c.strip())}')
 
-        # 第二部分: 纵向关系 (同一列内跨行对比)
-        # 只在行数>=2且列数>=2时生成, 避免冗余
+    
         if n_rows >= 2 and len(headers) > 1:
             parts.append("Cross-row comparison under same columns:")
             row_labels = [r[0] if r else "?" for r in data_rows]
@@ -221,9 +181,7 @@ def convert_table_to_relational_text(table_html: str) -> str:
 
 
 def convert_markdown_table_to_relational_text(lines: List[str]) -> str:
-    """
-    将Markdown表格行转为保留行列关系的结构化文本, 逻辑同HTML版本
-    """
+   
     if not lines:
         return ""
 
@@ -231,7 +189,7 @@ def convert_markdown_table_to_relational_text(lines: List[str]) -> str:
     data_rows = []
     for line in lines:
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        # 跳过分隔行
+        
         if all(re.match(r"^[\-:\s]+$", c) for c in cells if c.strip()):
             continue
         if not headers:
@@ -250,7 +208,7 @@ def convert_markdown_table_to_relational_text(lines: List[str]) -> str:
     parts = []
     parts.append(f"[Structured Data - {n_rows} data rows x {n_cols} columns]")
 
-    # 横向关系
+
     for row_cells in data_rows:
         row_label = row_cells[0] if row_cells else "?"
         if headers and len(headers) > 1 and len(row_cells) > 1:
@@ -267,7 +225,7 @@ def convert_markdown_table_to_relational_text(lines: List[str]) -> str:
         else:
             parts.append(f'Row: {", ".join(c for c in row_cells if c.strip())}')
 
-    # 纵向关系
+   
     if n_rows >= 2 and len(headers) > 1:
         parts.append("Cross-row comparison under same columns:")
         row_labels = [r[0] if r else "?" for r in data_rows]
@@ -287,22 +245,13 @@ def convert_markdown_table_to_relational_text(lines: List[str]) -> str:
 
 
 def remove_tables_from_text(text: str) -> str:
-    """
-    从报告文本中移除表格的二维格式, 转为保留行列关系的结构化文本
-
-    核心设计:
-    - 不是删除数据, 也不是简单平铺数据
-    - 显式保留横向关系 (同一行内各列对比)
-    - 显式保留纵向关系 (同一列内各行对比)
-    - 这样ablation实验测的是: "表格二维可视化格式"的增量价值
-      而不是"数据本身"或"数据关系"的价值
-    """
+  
     if not text:
         return text
 
     result = text
 
-    # HTML表格: 提取行列关系后替换
+
     def replace_html_table(match):
         table_html = match.group(0)
         converted = convert_table_to_relational_text(table_html)
@@ -315,7 +264,7 @@ def remove_tables_from_text(text: str) -> str:
         flags=re.IGNORECASE
     )
 
-    # Markdown表格: 收集表格行, 转为关系文本
+   
     lines = result.split("\n")
     cleaned_lines = []
     md_table_lines = []
@@ -328,7 +277,7 @@ def remove_tables_from_text(text: str) -> str:
             md_table_lines.append(stripped)
             continue
 
-        # 当前行不是表格行, 处理之前收集的表格
+      
         if md_table_lines:
             converted = convert_markdown_table_to_relational_text(md_table_lines)
             if converted:
@@ -337,7 +286,7 @@ def remove_tables_from_text(text: str) -> str:
 
         cleaned_lines.append(line)
 
-    # 处理末尾残留的表格行
+  
     if md_table_lines:
         converted = convert_markdown_table_to_relational_text(md_table_lines)
         if converted:
@@ -345,7 +294,7 @@ def remove_tables_from_text(text: str) -> str:
 
     result = "\n".join(cleaned_lines)
 
-    # 制表符对齐的数字块: 转为结构化文本
+ 
     lines = result.split("\n")
     cleaned_lines = []
     tab_block = []
@@ -379,14 +328,12 @@ def remove_tables_from_text(text: str) -> str:
 
     result = "\n".join(cleaned_lines)
 
-    # 清理多余空白
+
     result = re.sub(r"\n{3,}", "\n\n", result)
     return result.strip()
 
 
-# =============================================================================
-# 数据加载器
-# =============================================================================
+
 
 class ResearchDataLoader:
     """
@@ -415,7 +362,7 @@ class ResearchDataLoader:
         self.ectsum_path = ectsum_path
         self.stock_path = stock_path
 
-        # 默认列映射 (兼容 Earnings2Insights 数据集)
+        
         self.col_map = column_mapping or {
             "doc_id": "doc_id",
             "company_name": "company_name",
@@ -432,8 +379,7 @@ class ResearchDataLoader:
             "readability": "Readability",
             "usefulness": "Usefulness",
         }
-
-        # 验证路径
+      
         if not os.path.exists(csv_path):
             raise FileNotFoundError(f"CSV file not found: {csv_path}")
         if not os.path.exists(ectsum_path):
@@ -466,10 +412,7 @@ class ResearchDataLoader:
         logger.info(f"Found {len(self.stock_files)} stock files")
 
     def _build_stock_date_ranges(self):
-        """
-        预加载每个 stock CSV 的日期范围，避免在循环里反复读 CSV。
-        存为 {ticker: (min_date, max_date)}
-        """
+        
         self.stock_date_ranges = {}
         for ticker, filename in self.stock_files.items():
             filepath = os.path.join(self.stock_path, filename)
@@ -576,21 +519,7 @@ class ResearchDataLoader:
         return parts[0].upper() if parts else ""
 
     def _estimate_earnings_date(self, company_name: str) -> Optional[str]:
-        """
-        从 company_name 推算 earnings call 的大致日期。
-        格式: TICKER_qN_YYYY -> 返回 YYYY-MM-DD
-
-        美股 earnings call 通常在季度结束后 3-8 周发布:
-          Q1 (Jan-Mar) -> ~Apr 25
-          Q2 (Apr-Jun) -> ~Jul 25
-          Q3 (Jul-Sep) -> ~Oct 25
-          Q4 (Oct-Dec) -> ~Jan 25 (次年)
-
-        注意: 部分公司 fiscal year 与 calendar year 不同
-        (如 Deere fiscal Q4 在 Oct 结束, earnings call 在 Nov),
-        但用 calendar year 近似, 误差在 1-2 个月内,
-        对 day/week/month 级别的验证足够用。
-        """
+        
         if not company_name or pd.isna(company_name):
             return None
 
@@ -618,7 +547,7 @@ class ResearchDataLoader:
         return f"{y:04d}-{m:02d}-{d:02d}"
 
     def _col(self, key: str) -> str:
-        """获取列名映射, 如果 key 不在映射中则返回 key 本身"""
+        
         return self.col_map.get(key, key)
 
     def get_data_queue(
@@ -628,20 +557,7 @@ class ResearchDataLoader:
         include_tables: bool = True,
         table_removal_mode: str = "relational_text",
     ) -> List[Dict]:
-        """
-        Load and align all data
-
-        Args:
-            max_items: Maximum number of items to load
-            start_idx: Starting index for parallel processing
-            include_tables: If False, process tables according to table_removal_mode
-            table_removal_mode: How to handle tables when include_tables=False
-                - "relational_text": 将表格转为保留行列关系的结构化文本 (推荐)
-                - "delete": 直接删除表格, 替换为 [TABLE REMOVED] 占位符
-
-        Returns:
-            List of aligned data dictionaries
-        """
+        
         logger.info(f"Loading data from {self.csv_path}...")
 
         df = pd.read_csv(self.csv_path)
@@ -664,13 +580,13 @@ class ResearchDataLoader:
                 company_name = str(row.get(self._col("company_name"), ""))
                 ticker = self._extract_ticker(company_name)
 
-                # 获取报告原始文本
+               
                 report_html = row.get(self._col("report_text"), "")
 
-                # [FIX] 先在原始文本上检测表格 (HTML标签 + 纯文本格式都能检测到)
+             
                 has_table = detect_tables_in_text(str(report_html))
 
-                # 再清理 HTML 得到纯文本
+                
                 report_text = self._clean_html(report_html)
 
                 if not report_text or len(report_text) < 100:
@@ -681,7 +597,7 @@ class ResearchDataLoader:
                 if has_table:
                     table_count += 1
 
-                # 根据配置决定表格处理方式
+                
                 if not include_tables and has_table:
                     if table_removal_mode == "delete":
                         report_text_processed = delete_tables_from_text(report_text)
@@ -704,15 +620,15 @@ class ResearchDataLoader:
                     skipped += 1
                     continue
 
-                # [NEW] 推算 earnings_date
+                
                 earnings_date = self._estimate_earnings_date(company_name)
 
-                # [NEW] 校验: earnings_date 是否在 stock CSV 日期范围内
+            
                 if earnings_date and ticker in self.stock_date_ranges:
                     stock_min, stock_max = self.stock_date_ranges[ticker]
                     if stock_min is not None and stock_max is not None:
                         earnings_dt = pd.to_datetime(earnings_date)
-                        # 允许 60 天容差: earnings call 日期是推算的, 有误差
+                     
                         if earnings_dt < stock_min - pd.Timedelta(days=60):
                             logger.warning(
                                 f"Skipping {doc_id}: earnings_date {earnings_date} "
@@ -728,7 +644,7 @@ class ResearchDataLoader:
                             skipped_date_mismatch += 1
                             continue
 
-                # 提取 ground truth (人工 decision -- 仅用于比较参考)
+                
                 ground_truth = {
                     "decision_day": self._safe_int(row.get(self._col("decision_day"), 0)),
                     "decision_week": self._safe_int(row.get(self._col("decision_week"), 0)),
@@ -738,7 +654,7 @@ class ResearchDataLoader:
                     "label_month": self._safe_int(row.get(self._col("label_month"), 0)),
                 }
 
-                # 提取人工质量分数
+     
                 quality_scores = {
                     "clarity": self._safe_float(row.get(self._col("clarity"), 0)),
                     "logic": self._safe_float(row.get(self._col("logic"), 0)),
