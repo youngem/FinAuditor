@@ -1,6 +1,6 @@
 """
 stock_analyzer.py
-股价数据访问、价格变化计算、安全Python沙箱
+
 """
 import io
 import ast
@@ -16,11 +16,7 @@ logger = logging.getLogger(__name__)
 
 
 class StockDataProvider:
-    """
-    本地股价数据提供器，强制时间一致性。
-    get_dataframe_summary新增earnings_date参数，
-    防止agent看到报告发布日之后的未来股价（作弊）。
-    """
+ 
 
     def __init__(self, stock_csv_path: str):
         self.stock_csv_path = stock_csv_path
@@ -109,15 +105,7 @@ class StockDataProvider:
         }
 
     def get_dataframe_summary(self, earnings_date: str = None) -> str:
-        """
-        生成股价数据摘要字符串，注入到agent的prompt里。
-
-        关键修改：新增earnings_date参数。
-        传入时只展示该日期及之前的数据，Latest Close显示的是
-        earnings_date当天或之前最近交易日的收盘价，
-        防止agent看到未来股价（时间一致性）。
-        不传入时行为与原版完全一致（向后兼容）。
-        """
+       
         if earnings_date is not None:
             cutoff = pd.to_datetime(earnings_date)
             display_df = self.df[self.df['date'] <= cutoff]
@@ -147,10 +135,7 @@ class StockDataProvider:
 
 
 class CodeInterpreter:
-    """
-    安全Python代码执行沙箱，带防伪造检查。
-    agent可以用这个来分析股价数据，做复杂的统计计算。
-    """
+    
 
     BLACKLIST_WORDS = [
         'import', 'eval', 'exec', 'open', '__builtins__', 'subprocess',
@@ -162,7 +147,6 @@ class CodeInterpreter:
         'os.system', 'os.popen', 'subprocess', 'shell=True'
     ]
 
-    # 检测agent是否在伪造数据
     FABRICATION_PATTERNS = [
         r'df\s*=\s*pd\.DataFrame',
         r'df\s*=\s*\{',
@@ -206,14 +190,7 @@ class CodeInterpreter:
         return '\n'.join(lines)
 
     def execute_python_code(self, code_snippet: str, stock_df: pd.DataFrame) -> Dict:
-        """
-        安全执行agent生成的Python代码。
-        提供的环境变量：
-        - df：股价DataFrame（只读）
-        - pd：pandas
-        - np：numpy
-        - datetime、timedelta：时间处理
-        """
+        
         code_snippet = code_snippet.strip()
 
         if code_snippet.startswith('```'):
