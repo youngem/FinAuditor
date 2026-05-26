@@ -18,7 +18,7 @@ def main():
         with open(os.path.join(results_dir, fname), "r", encoding="utf-8") as f:
             content = f.read()
 
-        # 提取 team_id
+    
         m = re.search(r"<ReportID>(\d+)_(\d+)</ReportID>", content)
         if not m:
             continue
@@ -33,7 +33,7 @@ def main():
     print(f"{'Team':<12} | {'SUPPORTED':>10} | {'REFUTED':>10} | {'INCONCL':>10} | {'SUP Rate':>10}")
     print("-" * 65)
 
-    # 按 SUPPORTED 率排序
+
     sorted_teams = sorted(team_verdicts.keys(),
                           key=lambda t: team_verdicts[t]["SUPPORTED"] / max(team_verdicts[t]["total"], 1),
                           reverse=True)
