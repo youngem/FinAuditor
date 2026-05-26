@@ -1,13 +1,4 @@
-"""
-verification_agent.py - V4
-Layer 2: 投资建议验证 (ReAct推理 + 工具调用)
 
-V4 changes vs V3:
-  1. [FIX] 根据实验配置动态生成 SYSTEM_PROMPT, LLM 只知道自己能用的工具
-  2. [NEW] zeroshot 模式: 单次 LLM 调用, 不进入多轮循环
-  3. [FIX] ablation_no_code 时在 stock_summary 注入关键价格点
-  4. [FIX] verify_recommendation 接收 experiment_config 以判断可用工具
-"""
 import re
 import ast
 import time
@@ -23,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 class VerificationAgent:
 
-    # 工具描述模板
+
     TOOL_DESC_CODE =  """### Python Code Execution
 Execute Python code to analyze stock data. The DataFrame `df` is pre-loaded with columns: date, open, high, low, close, volume.
 
@@ -1116,10 +1107,7 @@ Rules:
         return xml_output
 
     def _generate_price_hints(self, stock_provider, earnings_date: str) -> str:
-        """
-        为没有 code interpreter 的实验生成历史价格提示
-        只展示财报前的股价趋势，不包含未来数据
-        """
+        
         try:
             import pandas as pd
             anchor = pd.to_datetime(earnings_date)
