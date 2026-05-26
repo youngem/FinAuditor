@@ -64,7 +64,7 @@ Create and activate a Python environment.
 ### Windows PowerShell
 
 ```powershell
-cd C:\Users\YOUR_NAME\Desktop\fincritic_clean
+cd 
 python -m venv .venv
 .\.venv\Scripts\activate
 pip install -r requirements.txt
