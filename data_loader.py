@@ -1,8 +1,4 @@
-"""
-Data Loader - V3
-Multi-modal data alignment: report - transcript - stock data
-Supports: multi-dataset, table detection/removal, stock-price ground truth
-"""
+
 import os
 import re
 import logging
@@ -14,7 +10,7 @@ from difflib import SequenceMatcher
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-=============
+
 
 def detect_tables_in_text(text: str) -> bool:
     
@@ -141,7 +137,7 @@ def convert_table_to_relational_text(table_html: str) -> str:
       
             row_label = row_cells[0] if row_cells else "?"
             if headers and len(headers) > 1 and len(row_cells) > 1:
-                # 将每个数据与对应的列头配对
+                
                 pairs = []
                 for col_idx in range(1, min(len(headers), len(row_cells))):
                     col_name = headers[col_idx]
@@ -602,12 +598,12 @@ class ResearchDataLoader:
                     if table_removal_mode == "delete":
                         report_text_processed = delete_tables_from_text(report_text)
                     else:
-                        # 默认: relational_text, 保留行列关系
+                        
                         report_text_processed = remove_tables_from_text(report_text)
                 else:
                     report_text_processed = report_text
 
-                # 匹配 transcript 和 stock 数据
+                
                 transcript_path = self._match_transcript(company_name)
                 stock_csv_path = self._match_stock_csv(ticker)
 
@@ -726,7 +722,7 @@ class ResearchDataLoader:
             company_name = str(row.get(col_company, ""))
             ticker = self._extract_ticker(company_name)
             if self._match_transcript(company_name) and self._match_stock_csv(ticker):
-                # 检查日期覆盖
+               
                 earnings_date = self._estimate_earnings_date(company_name)
                 if earnings_date and ticker in self.stock_date_ranges:
                     stock_min, stock_max = self.stock_date_ranges[ticker]
