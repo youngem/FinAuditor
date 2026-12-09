@@ -101,9 +101,7 @@ def main():
 
     n = len(records)
 
-    # ============================================================
-    # 1. Per-dimension MAE and Exact Match
-    # ============================================================
+  
     print("\n" + "=" * 80)
     print(f"RUBRICS AGREEMENT ANALYSIS (N={n})")
     print("=" * 80)
@@ -146,9 +144,7 @@ def main():
         print(f"  {'-'*18} {'-'*8} {'-'*13} {'-'*11} {'-'*9} {'-'*11}")
         print(f"  {'OVERALL':<18} {np.mean(all_mae):>8.2f} {np.mean(all_exact):>12.1f}% {np.mean(all_within1):>10.1f}%")
 
-    # ============================================================
-    # 2. Distribution of errors
-    # ============================================================
+
     print("\n" + "=" * 80)
     print("ERROR DISTRIBUTION (|System - Human|)")
     print("=" * 80)
@@ -174,9 +170,7 @@ def main():
             cumulative += pct
             print(f"  {err_val:>10} {count:>8} {pct:>7.1f}% {cumulative:>11.1f}%")
 
-    # ============================================================
-    # 3. Per-report detail (show disagreements)
-    # ============================================================
+   
     print("\n" + "=" * 80)
     print("LARGEST DISAGREEMENTS (|System - Human| >= 2)")
     print("=" * 80)
@@ -205,9 +199,7 @@ def main():
     else:
         print("  No disagreements >= 2 found.")
 
-    # ============================================================
-    # 4. Bias analysis (system vs human tendency)
-    # ============================================================
+
     print("\n" + "=" * 80)
     print("BIAS ANALYSIS (System - Human)")
     print("=" * 80)
@@ -224,9 +216,7 @@ def main():
             direction = "overestimates" if mean_bias > 0 else "underestimates" if mean_bias < 0 else "matches"
             print(f"  {dim:<18}: mean bias = {mean_bias:>+.2f} (system {direction} human)")
 
-    # ============================================================
-    # Save to CSV
-    # ============================================================
+
     try:
         import csv
         output_path = os.path.join(args.results_dir, f"rubrics_agreement_{args.experiment}.csv")
