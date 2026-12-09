@@ -41,7 +41,6 @@ fincritic_clean/
   serper_search.py           # Optional Serper web search wrapper
   evaluate_metrics.py        # Experiment metric evaluation
   rubrics_analysis.py        # Rubrics-vs-human analysis
-  oldrank.py                 # Team ranking analysis
   config.py                  # Experiment, dataset, and rubric definitions
   requirements.txt
   .env.example               # Environment variable template
